@@ -106,7 +106,7 @@ Optimized Image Prompt:
  */
 export function createImagePromptChain() {
   if (!isLangChainConfigured()) {
-    throw new Error('LangChain is not configured. Set GEMINI_API_KEY.')
+    throw new Error('LangChain is not configured. Set OPENROUTER_API_KEY.')
   }
 
   const model = createPromptOptimizerModel()

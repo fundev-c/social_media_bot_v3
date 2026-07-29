@@ -4,7 +4,7 @@ import { rateLimitCheck, applyRateLimitHeaders, RATE_LIMITS } from '../../lib/ra
 import { getSessionFromRequest } from '../../lib/auth/middleware'
 import { evaluateWithCritic } from '../../lib/brandCritic'
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY
 
 export type ImprovementGoal = 'engagement' | 'clarity' | 'brand_alignment' | 'visual_appeal'
 
@@ -122,8 +122,8 @@ export default async function handler(
   }
 
   // Validate API key
-  if (!GEMINI_API_KEY) {
-    console.error('[Suggest Prompt] GEMINI_API_KEY not configured')
+  if (!OPENROUTER_API_KEY) {
+    console.error('[Suggest Prompt] OPENROUTER_API_KEY not configured')
     return res.status(500).json({
       success: false,
       error: 'AI service not configured'
@@ -165,21 +165,18 @@ export default async function handler(
 
       console.log(`[Suggest Prompt] Attempt ${attempt}: Generating...`);
 
-      // Call Gemini API for text generation
+      // Call OpenRouter API for text generation
       const response = await axios.post(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent`,
+        `https://openrouter.ai/api/v1/chat/completions`,
         {
-          contents: [{
-            parts: [{ text: currentPrompt }]
-          }],
-          generationConfig: {
-            temperature: 0.8,
-            maxOutputTokens: 2048,
-          }
+          model: 'google/gemini-2.0-flash-001',
+          messages: [{ role: 'user', content: currentPrompt }],
+          temperature: 0.8,
+          max_tokens: 2048,
         },
         {
           headers: {
-            'x-goog-api-key': GEMINI_API_KEY,
+            'Authorization': `Bearer ${OPENROUTER_API_KEY}`,
             'Content-Type': 'application/json'
           },
           timeout: 30000
@@ -187,7 +184,7 @@ export default async function handler(
       )
 
       // Extract text response
-      const textResponse = response.data?.candidates?.[0]?.content?.parts?.[0]?.text
+      const textResponse = response.data?.choices?.[0]?.message?.content
 
       if (!textResponse) {
         throw new Error('No text response from AI')

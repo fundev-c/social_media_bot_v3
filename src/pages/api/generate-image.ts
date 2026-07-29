@@ -6,26 +6,14 @@ import { getSessionFromRequest } from '../../lib/auth/middleware'
 import { validateImageGenerationRequest, type ImageGenerationInput } from '../../lib/schemas'
 import { optimizeImagePrompt, isLangChainConfigured } from '../../lib/langchain'
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY
+
+const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
 
 // Multi-model configuration for retry strategy
-interface ImageModel {
-  name: string
-  endpoint: 'generateContent' | 'predict'
-  supportsImageConfig: boolean
-}
-
-const IMAGE_MODELS: ImageModel[] = [
-  {
-    name: 'gemini-2.5-flash-image',      // Gemini 2.5 Flash Image (PRIMARY - Verified)
-    endpoint: 'generateContent',
-    supportsImageConfig: true
-  },
-  {
-    name: 'gemini-3-pro-image-preview',  // Gemini 3 Pro Image Preview (Fallback)
-    endpoint: 'generateContent',
-    supportsImageConfig: true
-  }
+const IMAGE_MODELS: string[] = [
+  'google/gemini-2.5-flash-image',      // Nano Banana (PRIMARY)
+  'google/gemini-3-pro-image-preview',  // Nano Banana Pro (Fallback)
 ]
 
 interface GenerationResult {
@@ -36,115 +24,55 @@ interface GenerationResult {
   modelsAttempted: string[]
 }
 
-// Helper function to call Gemini API with a specific model
-async function callGeminiModel(
-  model: ImageModel,
+// Helper function to call OpenRouter image generation with a specific model
+async function callImageModel(
+  model: string,
   prompt: string,
   apiKey: string
 ): Promise<{ success: boolean; imageData?: string; error?: Error }> {
 
-  console.log(`[Image Generation] Attempting model: ${model.name}`)
+  console.log(`[Image Generation] Attempting model: ${model}`)
 
   try {
-    if (model.endpoint === 'generateContent') {
-      // Standard Gemini generateContent endpoint
-      const requestBody: any = {
-        contents: [{
-          parts: [{ text: prompt }]
-        }],
-        generationConfig: {
-          responseModalities: ["TEXT", "IMAGE"]
-        }
-      }
-
-      // Add imageConfig only if supported
-      if (model.supportsImageConfig) {
-        requestBody.generationConfig.imageConfig = {
-          aspectRatio: "1:1"
-        }
-      }
-
-      const response = await axios.post(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model.name}:generateContent`,
-        requestBody,
-        {
-          headers: {
-            'x-goog-api-key': apiKey,
-            'Content-Type': 'application/json'
-          },
-          timeout: 60000
-        }
-      )
-
-      // Extract image from response
-      if (response.data?.candidates?.[0]?.content?.parts) {
-        const parts = response.data.candidates[0].content.parts
-        const imagePart = parts.find((part: any) =>
-          part.inlineData?.mimeType?.startsWith('image/')
-        )
-
-        if (imagePart?.inlineData?.data) {
-          console.log(`[Image Generation] SUCCESS with model: ${model.name}`)
-          return {
-            success: true,
-            imageData: `data:image/png;base64,${imagePart.inlineData.data}`
-          }
-        }
-      }
-
-      return { success: false, error: new Error('No image in response') }
-
-    } else if (model.endpoint === 'predict') {
-      // Imagen API uses predict endpoint with different structure
-      const response = await axios.post(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model.name}:predict`,
-        {
-          instances: [{ prompt }],
-          parameters: {
-            sampleCount: 1,
-            aspectRatio: "1:1"
-          }
+    const response = await axios.post(
+      OPENROUTER_URL,
+      {
+        model,
+        messages: [{ role: 'user', content: prompt }],
+        modalities: ['image', 'text'],
+      },
+      {
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json'
         },
-        {
-          headers: {
-            'x-goog-api-key': apiKey,
-            'Content-Type': 'application/json'
-          },
-          timeout: 60000
-        }
-      )
-
-      // Extract image from Imagen response (handles both response formats)
-      const prediction = response.data?.predictions?.[0]
-      const imageData = prediction?.bytesBase64Encoded || prediction?.image?.imageBytes
-
-      if (imageData) {
-        console.log(`[Image Generation] SUCCESS with model: ${model.name}`)
-        return {
-          success: true,
-          imageData: `data:image/png;base64,${imageData}`
-        }
+        timeout: 60000
       }
+    )
 
-      return { success: false, error: new Error('No image in Imagen response') }
+    // Extract image from response (data URL returned directly)
+    const imageUrl = response.data?.choices?.[0]?.message?.images?.[0]?.image_url?.url
+
+    if (imageUrl) {
+      console.log(`[Image Generation] SUCCESS with model: ${model}`)
+      return { success: true, imageData: imageUrl }
     }
 
-    return { success: false, error: new Error('Unknown endpoint type') }
+    return { success: false, error: new Error('No image in response') }
 
   } catch (err) {
     const error = err as AxiosError
 
     // Detailed error logging
     const errorDetails = {
-      model: model.name,
+      model,
       status: error.response?.status,
       statusText: error.response?.statusText,
       errorMessage: (error.response?.data as any)?.error?.message,
-      errorCode: (error.response?.data as any)?.error?.code,
       timeout: error.code === 'ECONNABORTED'
     }
 
-    console.error(`[Image Generation] Model ${model.name} FAILED:`, JSON.stringify(errorDetails, null, 2))
+    console.error(`[Image Generation] Model ${model} FAILED:`, JSON.stringify(errorDetails, null, 2))
 
     return {
       success: false,
@@ -162,21 +90,21 @@ async function generateImageWithRetry(
   let lastError: Error | undefined
 
   for (const model of IMAGE_MODELS) {
-    modelsAttempted.push(model.name)
+    modelsAttempted.push(model)
 
-    const result = await callGeminiModel(model, prompt, apiKey)
+    const result = await callImageModel(model, prompt, apiKey)
 
     if (result.success && result.imageData) {
       return {
         success: true,
         imageData: result.imageData,
-        modelUsed: model.name,
+        modelUsed: model,
         modelsAttempted
       }
     }
 
     lastError = result.error
-    console.warn(`[Image Generation] Model ${model.name} failed, trying next...`)
+    console.warn(`[Image Generation] Model ${model} failed, trying next...`)
   }
 
   console.error(`[Image Generation] All ${modelsAttempted.length} models failed`)
@@ -249,10 +177,10 @@ export default async function handler(
       memeTexts
     } = validationResult.data
 
-    if (!GEMINI_API_KEY) {
+    if (!OPENROUTER_API_KEY) {
       return res.status(500).json({
-        error: 'Gemini API key not configured',
-        message: 'Please add your Gemini API key to the .env file'
+        error: 'OpenRouter API key not configured',
+        message: 'Please add your OpenRouter API key to the .env.local file'
       })
     }
 
@@ -339,7 +267,7 @@ Please create an illustration that incorporates this business context while foll
     console.log('Starting multi-model image generation...')
     console.log('Full prompt:', fullPrompt)
 
-    const generationResult = await generateImageWithRetry(fullPrompt, GEMINI_API_KEY)
+    const generationResult = await generateImageWithRetry(fullPrompt, OPENROUTER_API_KEY)
 
     if (generationResult.success && generationResult.imageData) {
       console.log(`Successfully generated image with model: ${generationResult.modelUsed}`)

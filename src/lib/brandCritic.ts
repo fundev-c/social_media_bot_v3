@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
 
 export interface CriticFeedback {
   passed: boolean;
@@ -32,8 +32,8 @@ IMPORTANT: Return ONLY valid JSON in this exact format, no additional text:
 }`;
 
 export async function evaluateWithCritic(suggestions: any[]): Promise<CriticFeedback> {
-  if (!GEMINI_API_KEY) {
-    console.warn('[Brand Critic] GEMINI_API_KEY not configured, skipping critic evaluation');
+  if (!OPENROUTER_API_KEY) {
+    console.warn('[Brand Critic] OPENROUTER_API_KEY not configured, skipping critic evaluation');
     return { passed: true, feedback: '' };
   }
 
@@ -43,31 +43,25 @@ export async function evaluateWithCritic(suggestions: any[]): Promise<CriticFeed
 
     console.log('[Brand Critic] Evaluating suggestions...');
 
-    // We can use a fast, lightweight model for the critic, like gemini-2.0-flash-lite
-    // or fallback to gemini-2.0-flash if needed. Let's try 2.0-flash-lite-preview-02-05
-    // Actually, to be safe and ensure the model exists and works, we'll use gemini-2.0-flash
-    // which is the same model used for generation and is very fast.
+    // Fast, cheap model via OpenRouter for the critic
     const response = await axios.post(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent`,
+      `https://openrouter.ai/api/v1/chat/completions`,
       {
-        contents: [{
-          parts: [{ text: fullPrompt }]
-        }],
-        generationConfig: {
-          temperature: 0.1, // Low temperature for more deterministic evaluation
-          maxOutputTokens: 1024,
-        }
+        model: 'google/gemini-2.0-flash-001',
+        messages: [{ role: 'user', content: fullPrompt }],
+        temperature: 0.1, // Low temperature for more deterministic evaluation
+        max_tokens: 1024,
       },
       {
         headers: {
-          'x-goog-api-key': GEMINI_API_KEY,
+          'Authorization': `Bearer ${OPENROUTER_API_KEY}`,
           'Content-Type': 'application/json'
         },
         timeout: 30000
       }
     );
 
-    const textResponse = response.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const textResponse = response.data?.choices?.[0]?.message?.content;
 
     if (!textResponse) {
       throw new Error('No text response from AI Critic');

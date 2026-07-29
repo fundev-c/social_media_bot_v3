@@ -1,8 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { addLogoOverlay } from '../../utils/server/imageProcessor'
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY
-
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse

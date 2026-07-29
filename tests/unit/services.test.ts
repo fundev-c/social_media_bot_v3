@@ -7,7 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // Mock environment variables
-vi.stubEnv('GEMINI_API_KEY', 'test-api-key')
+vi.stubEnv('OPENROUTER_API_KEY', 'test-api-key')
 vi.stubEnv('NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME', 'test-cloud')
 vi.stubEnv('CLOUDINARY_API_KEY', 'test-key')
 vi.stubEnv('CLOUDINARY_API_SECRET', 'test-secret')
@@ -41,14 +41,14 @@ describe('LangChain Service', () => {
     vi.resetModules()
   })
 
-  it('isLangChainConfigured returns true when GEMINI_API_KEY is set', async () => {
-    vi.stubEnv('GEMINI_API_KEY', 'test-api-key')
+  it('isLangChainConfigured returns true when OPENROUTER_API_KEY is set', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-api-key')
     const { isLangChainConfigured } = await import('@/lib/langchain')
     expect(isLangChainConfigured()).toBe(true)
   })
 
-  it('isLangChainConfigured returns false when GEMINI_API_KEY is not set', async () => {
-    vi.stubEnv('GEMINI_API_KEY', '')
+  it('isLangChainConfigured returns false when OPENROUTER_API_KEY is not set', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', '')
     vi.resetModules()
 
     const { isLangChainConfigured } = await import('@/lib/langchain')

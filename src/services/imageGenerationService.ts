@@ -22,7 +22,7 @@ export class ImageGenerationService {
   private apiKey: string | undefined
   
   constructor() {
-    this.apiKey = process.env.GEMINI_API_KEY
+    this.apiKey = process.env.OPENROUTER_API_KEY
   }
   
   async generateImage(options: ImageGenerationOptions): Promise<ImageGenerationResult> {

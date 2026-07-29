@@ -13,110 +13,52 @@ import type {
   ImageGenerationJobResult,
 } from '../queues/imageGenerationQueue'
 
-// Gemini API configuration
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY
+// OpenRouter API configuration
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY
+
+const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
 
 // Model configuration
-interface ImageModel {
-  name: string
-  endpoint: 'generateContent' | 'predict'
-  supportsImageConfig: boolean
-}
-
-const IMAGE_MODELS: ImageModel[] = [
-  {
-    name: 'gemini-2.5-flash-image',
-    endpoint: 'generateContent',
-    supportsImageConfig: true,
-  },
-  {
-    name: 'gemini-3-pro-image-preview',
-    endpoint: 'generateContent',
-    supportsImageConfig: true,
-  },
+const IMAGE_MODELS: string[] = [
+  'google/gemini-2.5-flash-image',     // Nano Banana (PRIMARY)
+  'google/gemini-3-pro-image-preview', // Nano Banana Pro (Fallback)
 ]
 
 /**
- * Call a specific Gemini model to generate an image
+ * Call a specific model via OpenRouter to generate an image
  */
-async function callGeminiModel(
-  model: ImageModel,
+async function callImageModel(
+  model: string,
   prompt: string,
   apiKey: string
 ): Promise<{ success: boolean; imageData?: string; error?: Error }> {
-  console.log(`[Worker] Attempting model: ${model.name}`)
+  console.log(`[Worker] Attempting model: ${model}`)
 
   try {
-    if (model.endpoint === 'generateContent') {
-      const requestBody: Record<string, unknown> = {
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseModalities: ['TEXT', 'IMAGE'],
-          ...(model.supportsImageConfig && {
-            imageConfig: { aspectRatio: '1:1' },
-          }),
+    const response = await axios.post(
+      OPENROUTER_URL,
+      {
+        model,
+        messages: [{ role: 'user', content: prompt }],
+        modalities: ['image', 'text'],
+      },
+      {
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
         },
+        timeout: 60000,
       }
+    )
 
-      const response = await axios.post(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model.name}:generateContent`,
-        requestBody,
-        {
-          headers: {
-            'x-goog-api-key': apiKey,
-            'Content-Type': 'application/json',
-          },
-          timeout: 60000,
-        }
-      )
+    const imageUrl = response.data?.choices?.[0]?.message?.images?.[0]?.image_url?.url
 
-      const parts = response.data?.candidates?.[0]?.content?.parts
-      const imagePart = parts?.find(
-        (part: { inlineData?: { mimeType: string; data: string } }) =>
-          part.inlineData?.mimeType?.startsWith('image/')
-      )
-
-      if (imagePart?.inlineData?.data) {
-        console.log(`[Worker] SUCCESS with model: ${model.name}`)
-        return {
-          success: true,
-          imageData: `data:image/png;base64,${imagePart.inlineData.data}`,
-        }
-      }
-
-      return { success: false, error: new Error('No image in response') }
-    } else if (model.endpoint === 'predict') {
-      const response = await axios.post(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model.name}:predict`,
-        {
-          instances: [{ prompt }],
-          parameters: { sampleCount: 1, aspectRatio: '1:1' },
-        },
-        {
-          headers: {
-            'x-goog-api-key': apiKey,
-            'Content-Type': 'application/json',
-          },
-          timeout: 60000,
-        }
-      )
-
-      const prediction = response.data?.predictions?.[0]
-      const imageData =
-        prediction?.bytesBase64Encoded || prediction?.image?.imageBytes
-
-      if (imageData) {
-        console.log(`[Worker] SUCCESS with model: ${model.name}`)
-        return {
-          success: true,
-          imageData: `data:image/png;base64,${imageData}`,
-        }
-      }
-
-      return { success: false, error: new Error('No image in Imagen response') }
+    if (imageUrl) {
+      console.log(`[Worker] SUCCESS with model: ${model}`)
+      return { success: true, imageData: imageUrl }
     }
 
-    return { success: false, error: new Error('Unknown endpoint type') }
+    return { success: false, error: new Error('No image in response') }
   } catch (err) {
     const error = err as AxiosError
     const errorMessage =
@@ -125,7 +67,7 @@ async function callGeminiModel(
       error.message ||
       'Unknown API error'
 
-    console.error(`[Worker] Model ${model.name} FAILED:`, errorMessage)
+    console.error(`[Worker] Model ${model} FAILED:`, errorMessage)
     return { success: false, error: new Error(errorMessage) }
   }
 }
@@ -149,18 +91,18 @@ async function generateImageWithRetry(
     const model = IMAGE_MODELS[i]
     onProgress?.(Math.round(((i + 0.5) / totalModels) * 80)) // 0-80% for generation
 
-    const result = await callGeminiModel(model, prompt, apiKey)
+    const result = await callImageModel(model, prompt, apiKey)
 
     if (result.success && result.imageData) {
       onProgress?.(80)
       return {
         success: true,
         imageData: result.imageData,
-        modelUsed: model.name,
+        modelUsed: model,
       }
     }
 
-    console.warn(`[Worker] Model ${model.name} failed, trying next...`)
+    console.warn(`[Worker] Model ${model} failed, trying next...`)
   }
 
   return {
@@ -180,8 +122,8 @@ export async function processImageGenerationJob(
 
   console.log(`[Worker] Processing job ${job.id}: ${prompt.slice(0, 50)}...`)
 
-  if (!GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY not configured')
+  if (!OPENROUTER_API_KEY) {
+    throw new Error('OPENROUTER_API_KEY not configured')
   }
 
   // Update job progress
@@ -203,7 +145,7 @@ Please create an illustration that incorporates this business context while foll
   // Generate the image
   const result = await generateImageWithRetry(
     fullPrompt,
-    GEMINI_API_KEY,
+    OPENROUTER_API_KEY,
     async (progress) => {
       await job.updateProgress(20 + Math.round(progress * 0.6)) // Scale to 20-80%
     }

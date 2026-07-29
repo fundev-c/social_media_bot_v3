@@ -15,7 +15,7 @@ export default async function handler(
   }
 
   const envCheck = {
-    GEMINI_API_KEY: !!process.env.GEMINI_API_KEY ? 'SET ✓' : 'MISSING ✗',
+    OPENROUTER_API_KEY: !!process.env.OPENROUTER_API_KEY ? 'SET ✓' : 'MISSING ✗',
     DATABASE_URL: !!process.env.DATABASE_URL ? 'SET ✓' : 'MISSING ✗',
     DIRECT_URL: !!process.env.DIRECT_URL ? 'SET ✓' : 'MISSING ✗',
     DATABASE_PROVIDER: process.env.DATABASE_PROVIDER || 'NOT SET (defaults to postgresql)',

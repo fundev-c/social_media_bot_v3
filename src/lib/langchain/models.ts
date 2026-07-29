@@ -2,54 +2,60 @@
  * LangChain Model Configuration
  *
  * Centralized configuration for LangChain models used in the application.
- * Uses Google Gemini as the primary model.
+ * Uses OpenRouter (OpenAI-compatible API) as the provider.
  */
 
-import { ChatGoogleGenerativeAI } from '@langchain/google-genai'
+import { ChatOpenAI } from '@langchain/openai'
 
-// Check if Gemini API is configured
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY
+// Check if OpenRouter API is configured
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY
+
+const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1'
+const DEFAULT_MODEL = 'google/gemini-2.0-flash-001'
 
 /**
  * Check if LangChain models are configured
  */
 export function isLangChainConfigured(): boolean {
-  return !!GEMINI_API_KEY
+  return !!OPENROUTER_API_KEY
 }
 
 /**
- * Create a Gemini chat model instance
- * Default model: gemini-2.0-flash for fast responses
+ * Create a chat model instance via OpenRouter
+ * Default model: google/gemini-2.0-flash-001 for fast responses
  */
+// ponytail: name kept as createGeminiChat to avoid touching callers; rename when convenient
 export function createGeminiChat(options: {
   modelName?: string
   temperature?: number
   maxOutputTokens?: number
-} = {}): ChatGoogleGenerativeAI {
-  if (!GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY is not configured')
+} = {}): ChatOpenAI {
+  if (!OPENROUTER_API_KEY) {
+    throw new Error('OPENROUTER_API_KEY is not configured')
   }
 
   const {
-    modelName = 'gemini-2.0-flash',
+    modelName = DEFAULT_MODEL,
     temperature = 0.7,
     maxOutputTokens = 2048,
   } = options
 
-  return new ChatGoogleGenerativeAI({
+  return new ChatOpenAI({
     model: modelName,
-    apiKey: GEMINI_API_KEY,
+    apiKey: OPENROUTER_API_KEY,
     temperature,
-    maxOutputTokens,
+    maxTokens: maxOutputTokens,
+    configuration: {
+      baseURL: OPENROUTER_BASE_URL,
+    },
   })
 }
 
 /**
  * Pre-configured model for creative tasks (higher temperature)
  */
-export function createCreativeModel(): ChatGoogleGenerativeAI {
+export function createCreativeModel(): ChatOpenAI {
   return createGeminiChat({
-    modelName: 'gemini-2.0-flash',
     temperature: 0.9,
     maxOutputTokens: 2048,
   })
@@ -58,9 +64,8 @@ export function createCreativeModel(): ChatGoogleGenerativeAI {
 /**
  * Pre-configured model for analytical tasks (lower temperature)
  */
-export function createAnalyticalModel(): ChatGoogleGenerativeAI {
+export function createAnalyticalModel(): ChatOpenAI {
   return createGeminiChat({
-    modelName: 'gemini-2.0-flash',
     temperature: 0.3,
     maxOutputTokens: 2048,
   })
@@ -69,9 +74,8 @@ export function createAnalyticalModel(): ChatGoogleGenerativeAI {
 /**
  * Pre-configured model for prompt optimization
  */
-export function createPromptOptimizerModel(): ChatGoogleGenerativeAI {
+export function createPromptOptimizerModel(): ChatOpenAI {
   return createGeminiChat({
-    modelName: 'gemini-2.0-flash',
     temperature: 0.6,
     maxOutputTokens: 1024,
   })
@@ -82,25 +86,25 @@ export function createPromptOptimizerModel(): ChatGoogleGenerativeAI {
  */
 export const MODEL_CONFIGS = {
   creative: {
-    modelName: 'gemini-2.0-flash',
+    modelName: DEFAULT_MODEL,
     temperature: 0.9,
     maxOutputTokens: 2048,
     description: 'For creative content generation, brainstorming',
   },
   analytical: {
-    modelName: 'gemini-2.0-flash',
+    modelName: DEFAULT_MODEL,
     temperature: 0.3,
     maxOutputTokens: 2048,
     description: 'For analysis, summarization, structured output',
   },
   prompt: {
-    modelName: 'gemini-2.0-flash',
+    modelName: DEFAULT_MODEL,
     temperature: 0.6,
     maxOutputTokens: 1024,
     description: 'For prompt optimization and enhancement',
   },
   conversational: {
-    modelName: 'gemini-2.0-flash',
+    modelName: DEFAULT_MODEL,
     temperature: 0.7,
     maxOutputTokens: 4096,
     description: 'For general conversation and Q&A',
