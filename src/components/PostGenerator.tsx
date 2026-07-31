@@ -28,6 +28,8 @@ import {
 } from '@chakra-ui/react'
 import toast from 'react-hot-toast'
 import { Sparkles, LogIn, Trash2, Save, Video, Image as ImageIconLucide, Upload } from 'lucide-react'
+import { useRouter } from 'next/router'
+import { SignInButton } from '@clerk/nextjs'
 import ImageUploader from './ImageUploader'
 import { PostFormData } from '../types/post'
 import { StyleId } from '../types/styles'
@@ -36,7 +38,6 @@ import ImagePreview from './ImagePreview'
 import VideoPreview from './VideoPreview'
 import { StyleMoodBoard } from './StyleMoodBoard'
 import UserProfile from './UserProfile'
-import AuthModal from './AuthModal'
 import RichTextEditor from './RichTextEditor'
 import TrendingTopics from './TrendingTopics'
 import { serviceContainer } from '../lib/api/ServiceContainer'
@@ -52,6 +53,7 @@ import { trackImageGeneration, trackStyleSelection, trackFeatureUsage } from '..
 import PostEditor from './PostEditor'
 
 const PostGenerator: React.FC = () => {
+  const router = useRouter()
   const [formData, setFormData] = useState<PostFormData>({
     message: '',
     headline: '',
@@ -65,7 +67,6 @@ const PostGenerator: React.FC = () => {
   const [logoSize, setLogoSize] = useState(35) // Default 35% of image width
   const [logoOpacity, setLogoOpacity] = useState(85) // Default 85% opacity
   const [logoRotation, setLogoRotation] = useState(0) // Default 0 degrees
-  const [showAuthModal, setShowAuthModal] = useState(false)
   const [selectedMemeFormat, setSelectedMemeFormat] = useState<MemeFormatId>('auto')
   const [memeTexts, setMemeTexts] = useState<Record<string, string>>({})
   const [customBackground, setCustomBackground] = useState<string | null>(null)
@@ -194,7 +195,7 @@ const PostGenerator: React.FC = () => {
     // Check authentication first
     if (!isAuthenticated) {
       toast.error('Please log in to generate images')
-      setShowAuthModal(true)
+      router.push('/sign-in')
       return
     }
 
@@ -266,7 +267,7 @@ const PostGenerator: React.FC = () => {
           error?.message?.includes('UNAUTHORIZED')
         ) {
           toast.error('Your session has expired. Please log in again.')
-          setShowAuthModal(true)
+          router.push('/sign-in')
           return
         }
         throw error || new Error('Failed to generate image')
@@ -445,14 +446,15 @@ const PostGenerator: React.FC = () => {
               {isAuthenticated ? (
                 <UserProfile />
               ) : (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  leftIcon={<LogIn size={16} />}
-                  onClick={() => setShowAuthModal(true)}
-                >
-                  Login
-                </Button>
+                <SignInButton mode="modal">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    leftIcon={<LogIn size={16} />}
+                  >
+                    Login
+                  </Button>
+                </SignInButton>
               )}
             </Box>
           </HStack>
@@ -750,11 +752,7 @@ const PostGenerator: React.FC = () => {
           </Box>
         </HStack>
 
-        {/* Authentication Modal */}
-        <AuthModal
-          isOpen={showAuthModal}
-          onClose={() => setShowAuthModal(false)}
-        />
+        
       </VStack>
     </Container>
   )

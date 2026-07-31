@@ -7,6 +7,7 @@ import React from 'react'
 import type { AppProps } from 'next/app'
 import { ChakraProvider } from '@chakra-ui/react'
 import { Toaster } from 'react-hot-toast'
+import { ClerkProvider } from '@clerk/nextjs'
 import { theme } from '../theme/chakra-theme'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { AuthProvider } from '../contexts/AuthContext'
@@ -19,24 +20,18 @@ import { appConfig } from '../lib/config/AppConfig'
 import { initPostHog } from '../lib/analytics/posthog'
 
 export default function App({ Component, pageProps }: AppProps) {
-  // Initialize global systems on app start (client-side only)
   React.useEffect(() => {
-    // Only run on client-side
     if (typeof window === 'undefined') {
       return
     }
-    
-    // Initialize global error handler
-    globalErrorHandler.initialize()
 
-    // Initialize PostHog analytics
+    globalErrorHandler.initialize()
     initPostHog()
 
-    // Start connection monitoring
     if (appConfig.get('features').enableAutoReconnect) {
       connectionManager.startMonitoring(appConfig.get('connection').checkInterval)
     }
-    
+
     logger.info('Application started', {
       component: 'App',
       additionalData: {
@@ -44,62 +39,65 @@ export default function App({ Component, pageProps }: AppProps) {
         timestamp: new Date().toISOString(),
         config: {
           autoReconnect: appConfig.get('features').enableAutoReconnect,
-          environment: appConfig.isDevelopment() ? 'development' : 'production'
-        }
-      }
+          environment: appConfig.isDevelopment() ? 'development' : 'production',
+        },
+      },
     })
-    
-    // Cleanup on unmount
+
     return () => {
       connectionManager.stopMonitoring()
     }
   }, [])
 
   return (
-    <ChakraProvider theme={theme}>
-      <Toaster
-        position="top-right"
-        toastOptions={{
-          duration: 3000,
-          style: {
-            background: '#333',
-            color: '#fff',
-            borderRadius: '8px',
-            padding: '12px 16px',
-          },
-          success: {
-            iconTheme: {
-              primary: '#6D08BE',
-              secondary: '#fff',
-            },
+    <ClerkProvider
+      publishableKey={process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || ''}
+    >
+      <ChakraProvider theme={theme}>
+        <Toaster
+          position="top-right"
+          toastOptions={{
+            duration: 3000,
             style: {
-              background: '#1a1a2e',
-              border: '1px solid #6D08BE',
+              background: '#333',
+              color: '#fff',
+              borderRadius: '8px',
+              padding: '12px 16px',
             },
-          },
-          error: {
-            iconTheme: {
-              primary: '#DD1286',
-              secondary: '#fff',
+            success: {
+              iconTheme: {
+                primary: '#6D08BE',
+                secondary: '#fff',
+              },
+              style: {
+                background: '#1a1a2e',
+                border: '1px solid #6D08BE',
+              },
             },
-            style: {
-              background: '#1a1a2e',
-              border: '1px solid #DD1286',
+            error: {
+              iconTheme: {
+                primary: '#DD1286',
+                secondary: '#fff',
+              },
+              style: {
+                background: '#1a1a2e',
+                border: '1px solid #DD1286',
+              },
             },
-          },
-        }}
-      />
-      <AuthProvider>
-        <GubeyProvider>
-          <ErrorBoundary
-            onError={globalErrorHandler.createReactErrorHandler()}
-          >
-            <Component {...pageProps} />
-            <ConnectionStatus />
-            <GubeyButton />
-          </ErrorBoundary>
-        </GubeyProvider>
-      </AuthProvider>
-    </ChakraProvider>
+          }}
+        />
+        <AuthProvider>
+          <GubeyProvider>
+            <ErrorBoundary
+              onError={globalErrorHandler.createReactErrorHandler()}
+            >
+              <Component {...pageProps} />
+              <ConnectionStatus />
+              <GubeyButton />
+            </ErrorBoundary>
+          </GubeyProvider>
+        </AuthProvider>
+      </ChakraProvider>
+    </ClerkProvider>
   )
 }

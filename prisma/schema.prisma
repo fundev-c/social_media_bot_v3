@@ -1,5 +1,5 @@
 // LakeB2B Social Post Creator - Prisma Schema
-// PostgreSQL database with Better-Auth integration (Supabase)
+// PostgreSQL database with Clerk authentication
 
 generator client {
   provider = "prisma-client-js"
@@ -12,21 +12,18 @@ datasource db {
 }
 
 // ============================================
-// Better-Auth Required Tables
+// Application Tables
 // ============================================
 
 model User {
   id            String    @id @default(cuid())
+  clerk_id      String?   @unique   // Links to Clerk user, null for legacy accounts
   email         String    @unique
   emailVerified Boolean   @default(false)
   name          String?
   image         String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
-
-  // Relations to Better-Auth tables
-  sessions      Session[]
-  accounts      Account[]
 
   // Relations to app tables
   profile             UserProfile?
@@ -38,54 +35,6 @@ model User {
   scheduledPosts      ScheduledPost[]
   pointsHistory       PointsHistory[]
   gameSessions        GameSession[]
-}
-
-model Session {
-  id        String   @id @default(cuid())
-  userId    String
-  token     String   @unique
-  expiresAt DateTime
-  ipAddress String?
-  userAgent String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@index([token])
-}
-
-model Account {
-  id                    String    @id @default(cuid())
-  userId                String
-  accountId             String
-  providerId            String
-  accessToken           String?
-  refreshToken          String?
-  accessTokenExpiresAt  DateTime?
-  refreshTokenExpiresAt DateTime?
-  scope                 String?
-  idToken               String?
-  password              String?
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([providerId, accountId])
-  @@index([userId])
-}
-
-model Verification {
-  id         String   @id @default(cuid())
-  identifier String
-  value      String
-  expiresAt  DateTime
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-
-  @@index([identifier])
 }
 
 // ============================================

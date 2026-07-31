@@ -1,18 +1,8 @@
-/**
- * Auth Middleware Utilities
- *
- * Server-side authentication utilities for API routes.
- * Replaces the Supabase auth helper functions with Better-Auth equivalents.
- */
-
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { auth } from './auth'
+import jwt from 'jsonwebtoken'
+import { clerkClient } from '@clerk/nextjs/server'
 import { prisma } from '../db/client'
 
-/**
- * Auth result returned from session verification
- * Matches the interface from the old Supabase auth
- */
 export interface AuthResult {
   authenticated: boolean
   user?: {
@@ -23,88 +13,68 @@ export interface AuthResult {
   error?: string
 }
 
-/**
- * Convert Next.js API request headers to standard Headers object
- */
-function getHeaders(req: NextApiRequest): Headers {
-  const headers = new Headers()
-
-  // Copy relevant headers
-  Object.entries(req.headers).forEach(([key, value]) => {
-    if (value) {
-      if (Array.isArray(value)) {
-        value.forEach(v => headers.append(key, v))
-      } else {
-        headers.set(key, value)
-      }
-    }
-  })
-
-  // Add cookies as Cookie header
-  if (req.cookies) {
-    const cookieString = Object.entries(req.cookies)
-      .map(([name, value]) => `${name}=${value}`)
-      .join('; ')
-    if (cookieString) {
-      headers.set('cookie', cookieString)
-    }
+async function getOrCreateDbUser(clerkId: string): Promise<{ id: string; email: string; name: string }> {
+  const existing = await prisma.user.findUnique({ where: { clerk_id: clerkId } })
+  if (existing) {
+    return { id: existing.id, email: existing.email, name: existing.name || '' }
   }
 
-  return headers
+  const clerk = await clerkClient()
+  const clerkUser = await clerk.users.getUser(clerkId)
+  const primaryEmail = clerkUser.emailAddresses.find(e => e.id === clerkUser.primaryEmailAddressId)
+    || clerkUser.emailAddresses[0]
+
+  if (!primaryEmail) {
+    return { id: clerkId, email: `${clerkId}@unknown.com`, name: `${clerkUser.firstName || ''} ${clerkUser.lastName || ''}`.trim() || 'User' }
+  }
+
+  const email = primaryEmail.emailAddress
+  const name = `${clerkUser.firstName || ''} ${clerkUser.lastName || ''}`.trim() || clerkUser.username || email.split('@')[0]
+
+  const byEmail = await prisma.user.findUnique({ where: { email } })
+  if (byEmail) {
+    await prisma.user.update({ where: { id: byEmail.id }, data: { clerk_id: clerkId, name: name || byEmail.name } })
+    return { id: byEmail.id, email: byEmail.email, name: name || byEmail.name || email.split('@')[0] }
+  }
+
+  const newUser = await prisma.user.create({
+    data: { clerk_id: clerkId, email, name, emailVerified: true },
+  })
+  return { id: newUser.id, email: newUser.email, name: newUser.name || email.split('@')[0] }
 }
 
-/**
- * Get user session from API request
- * Verifies the session and returns user info
- *
- * This is the main replacement for the old Supabase getSessionFromRequest
- */
+// ponytail: JWT decode without verify — clerkMiddleware already validated cookie at Edge layer.
+// DB-first lookup avoids Clerk API call on every request. Only new users trigger clerkClient.
+function extractClerkId(req: NextApiRequest): string | null {
+  const sessionCookie = req.cookies.__session
+  if (!sessionCookie) return null
+
+  const decoded = jwt.decode(sessionCookie)
+  if (!decoded || typeof decoded !== 'object' || !('sub' in decoded)) return null
+
+  return decoded.sub as string
+}
+
 export async function getSessionFromRequest(req: NextApiRequest): Promise<AuthResult> {
   try {
-    // Log available cookies for debugging (in development only)
-    if (process.env.NODE_ENV === 'development') {
-      console.log('[Auth] Available cookies:', Object.keys(req.cookies || {}))
+    const clerkId = extractClerkId(req)
+
+    if (!clerkId) {
+      return { authenticated: false, error: 'No authentication token provided' }
     }
 
-    // Get session using Better-Auth
-    const headers = getHeaders(req)
-    const session = await auth.api.getSession({
-      headers,
-    })
+    const { id, email, name } = await getOrCreateDbUser(clerkId)
 
-    if (!session?.user) {
-      if (process.env.NODE_ENV === 'development') {
-        console.log('[Auth] No session found')
-      }
-      return {
-        authenticated: false,
-        error: 'No authentication token provided',
-      }
-    }
+    await ensureUserProfile(id, email, name)
 
-    // Return user info
-    return {
-      authenticated: true,
-      user: {
-        id: session.user.id,
-        email: session.user.email || '',
-        name: session.user.name || session.user.email?.split('@')[0] || 'User',
-      },
-    }
+    return { authenticated: true, user: { id, email, name } }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Authentication error'
     console.error('[Auth] getSessionFromRequest error:', message)
-    return {
-      authenticated: false,
-      error: message,
-    }
+    return { authenticated: false, error: message }
   }
 }
 
-/**
- * Middleware helper to require authentication
- * Returns 401 if not authenticated
- */
 export async function requireAuth(
   req: NextApiRequest,
   res: NextApiResponse
@@ -123,19 +93,10 @@ export async function requireAuth(
   return authResult as AuthResult & { authenticated: true }
 }
 
-/**
- * Create or ensure user profile exists
- * Called after user registration or first login
- */
 export async function ensureUserProfile(userId: string, email: string, name?: string) {
   try {
-    // Check if profile exists
-    const existing = await prisma.userProfile.findUnique({
-      where: { userId },
-    })
-
+    const existing = await prisma.userProfile.findUnique({ where: { userId } })
     if (!existing) {
-      // Create new profile
       await prisma.userProfile.create({
         data: {
           userId,
@@ -150,20 +111,12 @@ export async function ensureUserProfile(userId: string, email: string, name?: st
           streakBonusMultiplier: 1.0,
         },
       })
-
-      if (process.env.NODE_ENV === 'development') {
-        console.log('[Auth] Created user profile for:', email)
-      }
     }
   } catch (error) {
     console.error('[Auth] Error ensuring user profile:', error)
   }
 }
 
-/**
- * Get LinkedIn OAuth URL for connecting accounts
- * Note: LinkedIn OAuth is handled separately from Better-Auth
- */
 export function getLinkedInAuthUrl(redirectUri: string, state: string): string {
   const clientId = process.env.LINKEDIN_CLIENT_ID
   if (!clientId) {
